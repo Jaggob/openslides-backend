@@ -1,6 +1,6 @@
 from typing import Any
 
-from ....models.models import Topic
+from ....models.models import AgendaItem, Topic
 from ....permissions.permission_helper import has_perm
 from ....permissions.permissions import Permissions
 from ....services.database.commands import GetManyRequest
@@ -8,10 +8,8 @@ from ....shared.exceptions import ActionException, MissingPermission
 from ....shared.patterns import fqid_from_collection_and_id
 from ....shared.schema import required_id_schema
 from ....shared.util import ALLOWED_HTML_TAGS_STRICT, validate_html
-from ...action import original_instances
 from ...util.default_schema import DefaultSchema
 from ...util.register import register_action
-from ...util.typing import ActionData
 from .create import TopicCreate
 
 # Agenda items carrying a tag with this name accept submissions. The client uses the same name.
@@ -30,9 +28,8 @@ class TopicSubmit(TopicCreate):
         optional_properties=["text"],
         additional_required_fields={"agenda_parent_id": required_id_schema},
     )
-
-    def get_meeting_id(self, instance: dict[str, Any]) -> int:
-        return self.get_parent(instance)["meeting_id"]
+    permission_model = AgendaItem()
+    permission_id = "agenda_parent_id"
 
     def check_permissions(self, instance: dict[str, Any]) -> None:
         self.assert_not_anonymous()
@@ -44,29 +41,21 @@ class TopicSubmit(TopicCreate):
             if not has_perm(self.datastore, self.user_id, permission, meeting_id):
                 raise MissingPermission(permission)
 
-    @original_instances
-    def get_updated_instances(self, action_data: ActionData) -> ActionData:
-        for instance in action_data:
-            self.check_open_for_submissions(instance)
-            instance["meeting_id"] = self.get_meeting_id(instance)
-        return action_data
-
     def update_instance(self, instance: dict[str, Any]) -> dict[str, Any]:
+        self.check_open_for_submissions(instance["agenda_parent_id"])
+        instance["meeting_id"] = self.get_meeting_id(instance)
         if text := instance.get("text"):
             # Same rules as for motions: no embedded content from participants.
             instance["text"] = validate_html(text, ALLOWED_HTML_TAGS_STRICT)
         instance["agenda_comment"] = f"Eingereicht von {self.get_submitter_name()}"
         return super().update_instance(instance)
 
-    def get_parent(self, instance: dict[str, Any]) -> dict[str, Any]:
-        return self.datastore.get(
-            fqid_from_collection_and_id("agenda_item", instance["agenda_parent_id"]),
-            ["meeting_id", "tag_ids", "is_internal", "is_hidden"],
+    def check_open_for_submissions(self, agenda_item_id: int) -> None:
+        parent = self.datastore.get(
+            fqid_from_collection_and_id("agenda_item", agenda_item_id),
+            ["tag_ids", "is_internal", "is_hidden"],
             lock_result=False,
         )
-
-    def check_open_for_submissions(self, instance: dict[str, Any]) -> None:
-        parent = self.get_parent(instance)
         tags = self.datastore.get_many(
             [GetManyRequest("tag", parent.get("tag_ids") or [], ["name"])],
             lock_result=False,

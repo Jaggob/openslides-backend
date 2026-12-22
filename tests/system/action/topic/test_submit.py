@@ -23,7 +23,7 @@ class TopicSubmitActionTest(BaseActionTestCase):
                 "tag/2": {
                     "name": "Anderes",
                     "meeting_id": 1,
-                    "tagged_ids": ["agenda_item/20"],
+                    "tagged_ids": ["agenda_item/10", "agenda_item/20"],
                 },
             }
         )
@@ -73,6 +73,25 @@ class TopicSubmitActionTest(BaseActionTestCase):
             "list_of_speakers/21", {"content_object_id": "topic/21"}
         )
         self.assert_model_exists("topic/10", {"title": "Berichte"})
+
+    def test_parent_with_other_id_than_its_topic(self) -> None:
+        self.login_as_delegate()
+        self.set_models(
+            {
+                "topic/50": {"title": "Berichte", "meeting_id": 1},
+                "agenda_item/60": {"meeting_id": 1, "content_object_id": "topic/50"},
+                "list_of_speakers/70": {
+                    "meeting_id": 1,
+                    "content_object_id": "topic/50",
+                },
+                "tag/1": {"tagged_ids": ["agenda_item/10", "agenda_item/60"]},
+            }
+        )
+        response = self.submit(agenda_parent_id=60)
+        self.assert_status_code(response, 200)
+        self.assert_model_exists(
+            "agenda_item/61", {"parent_id": 60, "content_object_id": "topic/51"}
+        )
 
     def test_embedded_content_is_escaped(self) -> None:
         self.login_as_delegate()
