@@ -6,6 +6,7 @@ from . import (  # noqa
     get_forwarding_committees,
     get_forwarding_meetings,
     get_mediafile_context,
+    get_topic_placeholders,
     get_user_editable,
     get_user_related_models,
     get_user_scope,

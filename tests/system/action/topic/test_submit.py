@@ -64,7 +64,8 @@ class TopicSubmitActionTest(BaseActionTestCase):
             "agenda_item/21",
             {
                 "parent_id": 10,
-                "type": "common",
+                "type": "hidden",
+                "is_hidden": True,
                 "content_object_id": "topic/21",
                 "comment": "Eingereicht von Erika Muster",
             },
