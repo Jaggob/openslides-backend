@@ -3,13 +3,16 @@ from typing import Any
 from ....models.models import MeetingUser, User
 from ....permissions.permission_helper import has_perm
 from ....permissions.permissions import Permissions
-from ....shared.exceptions import ActionException, MissingPermission
+from ....shared.exceptions import ActionException, MissingPermission, PermissionDenied
+from ....shared.util import validate_html
 from ...generics.update import UpdateAction
 from ...mixins.meeting_user_helper import get_meeting_user
 from ...mixins.send_email_mixin import EmailCheckMixin
 from ...util.default_schema import DefaultSchema
 from ...util.register import register_action
 from .user_mixins import UpdateHistoryMixin, UserMixin, check_gender_exists
+
+ABOUT_ME_MAX_LENGTH = 100_000
 
 
 @register_action("user.update_self")
@@ -23,7 +26,10 @@ class UserUpdateSelf(EmailCheckMixin, UpdateAction, UserMixin, UpdateHistoryMixi
         optional_properties=["username", "pronoun", "gender_id", "email"],
         additional_optional_fields={
             **MeetingUser().get_properties(
-                "meeting_id", "vote_delegated_to_id", "vote_delegations_from_ids"
+                "meeting_id",
+                "vote_delegated_to_id",
+                "vote_delegations_from_ids",
+                "about_me",
             )
         },
     )
@@ -73,3 +79,28 @@ class UserUpdateSelf(EmailCheckMixin, UpdateAction, UserMixin, UpdateHistoryMixi
             )
         ):
             raise MissingPermission(Permissions.User.CAN_EDIT_OWN_DELEGATION)
+        if "about_me" in instance:
+            # Otherwise a meeting_user would be created on the fly
+            meeting_user = (
+                get_meeting_user(
+                    self.datastore,
+                    instance["meeting_id"],
+                    self.user_id,
+                    ["group_ids", "locked_out", "about_me"],
+                )
+                or {}
+            )
+            if not meeting_user.get("group_ids") or meeting_user.get("locked_out"):
+                raise PermissionDenied(
+                    "You can only change your own about_me in meetings you take part in."
+                )
+            # Texts that are already longer can still be corrected
+            max_length = max(
+                ABOUT_ME_MAX_LENGTH, len(meeting_user.get("about_me") or "")
+            )
+            about_me = instance["about_me"] or ""
+            # The text is saved cleaned, which can make it longer (e.g. & becomes &amp;)
+            if len(about_me) > max_length or len(validate_html(about_me)) > max_length:
+                raise ActionException(
+                    "The text is too long. Up to 100000 characters including the formatting are allowed."
+                )
