@@ -196,6 +196,16 @@ class TopicSubmitActionTest(BaseActionTestCase):
         self.assert_status_code(response, 403)
         self.assertIn("agenda_item.can_see", response.json["message"])
 
+    def test_anonymous(self) -> None:
+        self.set_anonymous(
+            permissions=[Permissions.AgendaItem.CAN_SEE, Permissions.Motion.CAN_CREATE]
+        )
+        response = self.request(
+            "topic.submit", {"title": "Bericht", "agenda_parent_id": 10}, anonymous=True
+        )
+        self.assert_status_code(response, 403)
+        self.assertIn("Anonymous is not allowed", response.json["message"])
+
     def test_other_meeting(self) -> None:
         self.login_as_delegate()
         self.create_meeting(4)
